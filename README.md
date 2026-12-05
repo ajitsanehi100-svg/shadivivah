@@ -1,43 +1,61 @@
-# Jeevan Saathi — free-tier matrimonial app starter
+# Jeevan Saathi
 
-A responsive website/PWA starter for an Indian matchmaking service. It includes a polished landing page, sample profile discovery/filter UI, a profile registration preview, language selector scaffolding, a static admin dashboard preview, PWA install metadata/offline shell, and an initial Supabase schema.
+Cloudflare Worker + D1 matrimonial application.
 
-## Important status
+## Current application features
+- Email/password registration and login with hashed passwords and secure session cookies
+- Member profile editing and private/public visibility
+- Public profile search with age, gender, city, language and education filters
+- Profile ID lookup and paginated profile results
+- Interest requests, accept/decline workflow and messaging after acceptance
+- Member report and block actions
+- Authenticated admin report dashboard
+- Private profile photo storage through Cloudflare R2 (requires bucket setup)
+- Member account deletion
 
-This is a **front-end prototype**, not a live matrimonial service yet. Sample profiles are fictional preview data. Registration, login, OTP, photo upload, messaging, interest requests, moderation and admin actions are not connected to a live backend. Do not collect real personal information until the backend, policies, privacy notice and security review are completed.
+## Required Cloudflare resources
+1. Worker: `shadivivah`
+2. D1 database: `shadivivah`, ID `e3685c7f-0525-4c17-b4ba-127e2acb8422`, binding `db`
+3. Static assets binding: `ASSETS`
+4. R2 bucket: `jeevan-saathi-photos`, binding `PHOTOS` (create this bucket before deploying)
 
-## Run locally
+## Deploy
+Run from repository root:
+```bash
+npx wrangler d1 migrations apply shadivivah --remote
+npx wrangler deploy --compatibility-date=2025-01-01
+```
+Migration `migrations/0002_member_safety_admin.sql` adds the profile creator field, reports, blocks and admin roles. Apply migrations before using the new APIs.
 
-Open `index.html` in a browser, or serve the folder using any static web server. For PWA service-worker testing, use localhost or HTTPS.
+## Grant the first administrator
+1. Register a normal account and log in.
+2. Open `/api/me` in the same browser session and copy `user.id`.
+3. In Cloudflare D1 Console run:
+```sql
+INSERT INTO admin_roles (user_id, role, created_at)
+VALUES ('PASTE_USER_ID_HERE', 'admin', datetime('now'));
+```
+4. Open `/admin.html` while logged in. The server verifies admin role on every API call.
 
-## Free-tier deployment plan
+## Photo storage
+Create the R2 bucket named `jeevan-saathi-photos` before deployment. The Worker uses the private `PHOTOS` binding; photos are served through a Worker endpoint, not a public R2 URL.
 
-1. Create a GitHub repository and upload the contents of this folder.
-2. In Cloudflare, create a Pages project connected to that GitHub repository. Use the repository root as the build directory; no build command is required and the output directory is `/` (root).
-3. Create a Supabase project on the Free plan.
-4. In Supabase SQL Editor, review and apply `supabase/schema.sql`. Treat this as a starting point only; it requires security review and additional policies/RPCs before production.
-5. Add Supabase URL and anon key to a future client integration. Never put a service-role key in browser code.
-6. Create private photo storage with strict policies, moderation and size/type limits. Avoid public buckets for private matrimonial photos.
-7. Add verified email or phone auth. SMS OTP may incur charges; use email auth for the zero-cost prototype.
-8. Add server-side admin authorization, audit logs, rate limits, abuse handling, backups and a tested account deletion process.
+## External integrations still required before a public production launch
+- Email verification and password reset need a transactional email provider and verified sender domain. Neither is configured yet.
+- Abuse prevention still needs rate limiting, bot protection, support process, audit logging, backup/restore testing and security/privacy review.
+- Photo uploads are private, but a photo moderation workflow is still required before opening uploads to public members.
+- First admin provisioning is a manual D1 Console operation as documented above.
 
-## Android
+## Verification checklist
+After deployment:
+- `/api/health` returns `{"status":"ok","database":true}`
+- Create two separate adult test accounts using different email addresses.
+- Edit and publish each profile; verify each appears in search.
+- Search by ID, age, gender, city, education and language.
+- Send interest from account A; accept from account B; exchange messages.
+- Report and block a test profile.
+- Upload a JPG/PNG/WebP after R2 is configured.
+- Confirm normal members receive 403 from `/api/admin`; admin can open `/admin.html`.
+- Test account deletion only with a disposable test account.
 
-The site is PWA-ready. On Android, open the deployed HTTPS site in Chrome and choose **Install app** / **Add to Home screen**. This gives an installable app-like experience without a Play Store listing. A Play Store release requires a separate Android wrapper/build, developer verification and a one-time registration fee for full distribution.
-
-## Languages
-
-The header has a language selector and starter translations for navigation in several Indian languages. Full all-screen translation requires a reviewed translation catalogue for every supported language, including correct fonts, plural rules, date/number formats and right-to-left layout for Urdu. Do not claim full multilingual coverage until all screens and user-generated content flows are translated and tested.
-
-## Before public launch
-
-- Obtain Indian legal/privacy review, including applicable data-protection obligations and child-safety controls; enforce 18+ registration.
-- Create clear Terms, Privacy Policy, consent and retention/deletion rules.
-- Keep exact birth date, phone, email, income and family information private by default; expose only what a member explicitly chooses.
-- Do not expose admin roles or service keys in the client.
-- Add profile/photo moderation, report/block workflows, fraud prevention and support escalation.
-- Configure backups and a recovery plan; free-tier services may pause, impose quotas or change terms.
-
-## Free-tier caveat
-
-Free plans are suitable for a prototype or small pilot, not unlimited production. Supabase Free currently lists 500 MB database, 1 GB file storage, 50,000 monthly active users and project pausing after one week of inactivity. Cloudflare Pages static asset hosting has a free tier. Limits and terms change; check provider pricing before launch. Domains, SMS, email delivery at scale, app-store distribution and higher storage/bandwidth may cost money.
+Do not use real members' personal information until privacy notices, consent, data retention/deletion and security controls have been reviewed.
