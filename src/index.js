@@ -60,9 +60,12 @@ async function handleApi(request, env) {
   if (request.method === "GET" && url.pathname === "/api/health") {
     try {
       await env.db.prepare("SELECT 1 AS ok").first();
-      return json({ status: "ok", database: true });
+      await env.db.prepare("SELECT password_hash, password_salt FROM users LIMIT 0").all();
+      await env.db.prepare("SELECT religion, caste, marital_status, photo_url FROM profiles LIMIT 0").all();
+      await env.db.prepare("SELECT status FROM reports LIMIT 0").all();
+      return json({ status: "ok", database: true, schema: "current" });
     } catch {
-      return json({ status: "error", database: false }, 503);
+      return json({ status: "error", database: false, schema: "check migrations 0002 and 0003" }, 503);
     }
   }
   if (["POST", "PATCH", "PUT", "DELETE"].includes(request.method)) {
