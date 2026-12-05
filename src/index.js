@@ -81,7 +81,7 @@ async function handleApi(request, env) {
     const dob = String(body.date_of_birth || "");
     const gender = String(body.gender || "");
     const city = String(body.city || "").trim();
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dob) || new Date(dob + "T00:00:00Z") >= new Date(Date.now() - 18 * 365.2425 * 86400000)) return json({ error: "Registration is only available to adults aged 18 or above with a valid date of birth." }, 400);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || new Date(dob + "T00:00:00Z") >= new Date(Date.now() - 18 * 365.2425 * 86400000)) return json({ error: "Registration is only available to adults aged 18 or above with a valid date of birth." }, 400);
     if (!["woman", "man", "other", "female", "male"].includes(gender)) return json({ error: "Choose a valid gender." }, 400);
     if (!city || city.length > 100) return json({ error: "Enter your city." }, 400);
     const existing = await env.db.prepare("SELECT id FROM users WHERE email = ? COLLATE NOCASE").bind(email).first();
@@ -169,7 +169,7 @@ async function handleApi(request, env) {
     const language = String(body.preferred_language || "").trim();
     const visibility = body.visibility === "public" ? "public" : "private";
     if (fullName.length < 2 || fullName.length > 100) return json({ error: "Enter a valid full name." }, 400);
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dob) || new Date(dob + "T00:00:00Z") >= new Date(Date.now() - 18 * 365.2425 * 86400000)) return json({ error: "You must be at least 18 and enter a valid date of birth." }, 400);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || new Date(dob + "T00:00:00Z") >= new Date(Date.now() - 18 * 365.2425 * 86400000)) return json({ error: "You must be at least 18 and enter a valid date of birth." }, 400);
     if (!["woman", "man", "other", "female", "male"].includes(gender)) return json({ error: "Choose a valid gender." }, 400);
     if (!city || city.length > 100) return json({ error: "Enter your city." }, 400);
     await env.db.prepare("UPDATE profiles SET full_name=?, date_of_birth=?, gender=?, city=?, state=?, country=?, preferred_language=?, education=?, occupation=?, about_me=?, visibility=? WHERE user_id=?")
