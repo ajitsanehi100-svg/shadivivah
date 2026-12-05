@@ -117,6 +117,74 @@ async function handleApi(request, env) {
     if (token) await env.db.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
     return json({ ok: true }, 200, { "set-cookie": sessionCookie("", 0) });
   }
+  if (request.method === "GET" && url.pathname === "/api/profiles") {
+    const minAge = Math.max(18, Number(url.searchParams.get("minAge") || 18));
+    const maxAge = Math.min(100, Number(url.searchParams.get("maxAge") || 100));
+    const gender = url.searchParams.get("gender");
+    const city = url.searchParams.get("city");
+    const language = url.searchParams.get("language");
+    const clauses = ["p.visibility = 'public'", "p.date_of_birth IS NOT NULL", "p.gender IS NOT NULL"];
+    const values = [];
+    const today = new Date();
+    const latestDob = new Date(today.getFullYear() - minAge, today.getMonth(), today.getDate()).toISOString().slice(0,10);
+    const earliestDob = new Date(today.getFullYear() - maxAge - 1, today.getMonth(), today.getDate()).toISOString().slice(0,10);
+    clauses.push("p.date_of_birth <= ?", "p.date_of_birth > ?");
+    values.push(latestDob, earliestDob);
+    if (gender && gender !== "all") { clauses.push("p.gender = ?"); values.push(gender); }
+    if (city) { clauses.push("p.city = ?"); values.push(city); }
+    if (language) { clauses.push("p.preferred_language = ?"); values.push(language); }
+    const rows = await env.db.prepare(
+      "SELECT p.user_id, p.full_name, p.date_of_birth, p.gender, p.city, p.state, p.country, p.preferred_language, p.education, p.occupation, p.about_me FROM profiles p WHERE " + clauses.join(" AND ") + " ORDER BY p.created_at DESC LIMIT 50"
+    ).bind(...values).all();
+    const result = (rows.results || []).map(p => {
+      const birth = new Date(p.date_of_birth + "T00:00:00Z");
+      let age = today.getUTCFullYear() - birth.getUTCFullYear();
+      const monthDiff = today.getUTCMonth() - birth.getUTCMonth();
+      if (monthDiff < 0 || (monthDiff === 0 && today.getUTCDate() < birth.getUTCDate())) age--;
+      return { id: p.user_id, full_name: p.full_name, age, gender: p.gender, city: p.city, state: p.state, country: p.country, preferred_language: p.preferred_language, education: p.education, occupation: p.occupation, about_me: p.about_me };
+    });
+    return json({ profiles: result });
+  }
+  if (request.method === "GET" && url.pathname === "/api/profile") {
+    const user = await currentUser(request, env.db);
+    if (!user) return json({ error: "Please log in." }, 401);
+    const profile = await env.db.prepare("SELECT user_id, full_name, date_of_birth, gender, city, state, country, preferred_language, education, occupation, about_me, visibility FROM profiles WHERE user_id = ?").bind(user.id).first();
+    return json({ profile });
+  }
+  if (request.method === "POST" && url.pathname === "/api/profile") {
+    const user = await currentUser(request, env.db);
+    if (!user) return json({ error: "Please log in." }, 401);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+    const fullName = String(body.full_name || "").trim();
+    const dob = String(body.date_of_birth || "");
+    const gender = String(body.gender || "");
+    const city = String(body.city || "").trim();
+    const language = String(body.preferred_language || "").trim();
+    const visibility = body.visibility === "public" ? "public" : "private";
+    if (fullName.length < 2 || fullName.length > 100) return json({ error: "Enter a valid full name." }, 400);
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dob) || new Date(dob + "T00:00:00Z") >= new Date(Date.now() - 18 * 365.2425 * 86400000)) return json({ error: "You must be at least 18 and enter a valid date of birth." }, 400);
+    if (!["woman", "man", "other", "female", "male"].includes(gender)) return json({ error: "Choose a valid gender." }, 400);
+    if (!city || city.length > 100) return json({ error: "Enter your city." }, 400);
+    await env.db.prepare("UPDATE profiles SET full_name=?, date_of_birth=?, gender=?, city=?, state=?, country=?, preferred_language=?, education=?, occupation=?, about_me=?, visibility=? WHERE user_id=?")
+      .bind(fullName, dob, gender, city, String(body.state || "").slice(0,100), String(body.country || "India").slice(0,100), language.slice(0,60), String(body.education || "").slice(0,120), String(body.occupation || "").slice(0,120), String(body.about_me || "").slice(0,1000), visibility, user.id).run();
+    await env.db.prepare("UPDATE member_profiles SET full_name=?, visibility=? WHERE user_id=?").bind(fullName, visibility, user.id).run();
+    return json({ ok: true, message: "Profile saved.", visibility });
+  }
+  if (request.method === "POST" && url.pathname === "/api/interests") {
+    const user = await currentUser(request, env.db);
+    if (!user) return json({ error: "Please log in." }, 401);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+    const target = String(body.to_user_id || "");
+    if (!target || target === user.id) return json({ error: "Choose another member." }, 400);
+    const exists = await env.db.prepare("SELECT user_id FROM profiles WHERE user_id=? AND visibility='public'").bind(target).first();
+    if (!exists) return json({ error: "This profile is not available." }, 404);
+    const prior = await env.db.prepare("SELECT id FROM interests WHERE from_user_id=? AND to_user_id=?").bind(user.id, target).first();
+    if (prior) return json({ ok: true, message: "Interest already sent." });
+    await env.db.prepare("INSERT INTO interests (from_user_id, to_user_id, status) VALUES (?, ?, 'pending')").bind(user.id, target).run();
+    return json({ ok: true, message: "Interest sent." }, 201);
+  }
   if (url.pathname.startsWith("/api/")) return json({ error: "API endpoint not found." }, 404);
   return null;
 }
