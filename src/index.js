@@ -237,7 +237,7 @@ async function handleApi(request, env) {
   if (request.method === "GET" && url.pathname === "/api/profile") {
     const user = await currentUser(request, env.db);
     if (!user) return json({ error: "Please log in." }, 401);
-    const profile = await env.db.prepare("SELECT user_id, full_name, date_of_birth, gender, city, state, country, preferred_language, education, occupation, about_me, visibility FROM profiles WHERE user_id = ?").bind(user.id).first();
+    const profile = await env.db.prepare("SELECT user_id, full_name, date_of_birth, gender, city, state, country, preferred_language, education, occupation, about_me, visibility, created_for FROM profiles WHERE user_id = ?").bind(user.id).first();
     return json({ profile });
   }
   if (request.method === "POST" && url.pathname === "/api/profile") {
@@ -257,7 +257,7 @@ async function handleApi(request, env) {
     if (!city || city.length > 100) return json({ error: "Enter your city." }, 400);
     const now = new Date().toISOString();
     await env.db.prepare("INSERT INTO profiles (user_id, full_name, date_of_birth, gender, city, state, country, preferred_language, education, occupation, about_me, visibility, created_for, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET full_name=excluded.full_name, date_of_birth=excluded.date_of_birth, gender=excluded.gender, city=excluded.city, state=excluded.state, country=excluded.country, preferred_language=excluded.preferred_language, education=excluded.education, occupation=excluded.occupation, about_me=excluded.about_me, visibility=excluded.visibility")
-      .bind(user.id, fullName, dob, gender, city, String(body.state || "").slice(0,100), String(body.country || "India").slice(0,100), language.slice(0,60), String(body.education || "").slice(0,120), String(body.occupation || "").slice(0,120), String(body.about_me || "").slice(0,1000), visibility, now).run();
+      .bind(user.id, fullName, dob, gender, city, String(body.state || "").slice(0,100), String(body.country || "India").slice(0,100), language.slice(0,60), String(body.education || "").slice(0,120), String(body.occupation || "").slice(0,120), String(body.about_me || "").slice(0,1000), visibility, String(body.created_for || "Myself").slice(0,40), now).run();
     await env.db.prepare("INSERT INTO member_profiles (user_id, full_name, visibility, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET full_name=excluded.full_name, visibility=excluded.visibility").bind(user.id, fullName, visibility, now).run();
     return json({ ok: true, message: "Profile saved.", visibility });
   }
