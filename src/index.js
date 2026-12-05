@@ -93,7 +93,7 @@ async function handleApi(request, env) {
       const now = new Date().toISOString();
       await env.db.batch([
         env.db.prepare("INSERT INTO users (id, email, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?, ?)").bind(userId, email, passwordHash, salt, now),
-        env.db.prepare("INSERT INTO profiles (user_id, full_name, date_of_birth, gender, city, country, preferred_language, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(userId, fullName, dob, gender, city, "India", String(body.preferred_language || ""), "private", now),
+        env.db.prepare("INSERT INTO profiles (user_id, full_name, date_of_birth, gender, city, country, preferred_language, visibility, created_for, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(userId, fullName, dob, gender, city, "India", String(body.preferred_language || ""), "private", String(body.created_for || "Myself").slice(0,40), now),
         env.db.prepare("INSERT INTO member_profiles (user_id, full_name, visibility, created_at) VALUES (?, ?, ?, ?)").bind(userId, fullName, "private", now)
       ]);
       const session = await createSession(env.db, userId);
@@ -152,7 +152,87 @@ async function handleApi(request, env) {
       if (monthDiff < 0 || (monthDiff === 0 && today.getUTCDate() < birth.getUTCDate())) age--;
       return { id: p.user_id, full_name: p.full_name, age, gender: p.gender, city: p.city, state: p.state, country: p.country, preferred_language: p.preferred_language, education: p.education, occupation: p.occupation, about_me: p.about_me };
     });
-    return json({ profiles: result });
+    return json({ profiles: result.slice(0, limit), has_more: result.length > limit, next_offset: offset + limit });
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/profile-by-id") {
+    const id = String(url.searchParams.get("id") || "").trim();
+    if (!id || id.length > 80) return json({ error: "Enter a valid profile ID." }, 400);
+    const viewer = await currentUser(request, env.db);
+    const profile = await env.db.prepare("SELECT user_id, full_name, date_of_birth, gender, city, state, country, preferred_language, education, occupation, about_me, visibility FROM profiles WHERE user_id=?").bind(id).first();
+    if (!profile || (profile.visibility !== "public" && (!viewer || viewer.id !== id))) return json({ error: "Profile not found or private." }, 404);
+    let age = null;
+    if (profile.date_of_birth) { const d = new Date(profile.date_of_birth + "T00:00:00Z"); age = new Date().getUTCFullYear()-d.getUTCFullYear(); if (new Date().getUTCMonth()<d.getUTCMonth() || (new Date().getUTCMonth()===d.getUTCMonth() && new Date().getUTCDate()<d.getUTCDate())) age--; }
+    return json({ profile: { id: profile.user_id, full_name: profile.full_name, age, gender: profile.gender, city: profile.city, state: profile.state, country: profile.country, preferred_language: profile.preferred_language, education: profile.education, occupation: profile.occupation, about_me: profile.about_me } });
+  }
+  if (request.method === "POST" && url.pathname === "/api/block") {
+    const user = await currentUser(request, env.db); if (!user) return json({ error: "Please log in." }, 401);
+    let body; try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+    const target = String(body.user_id || ""); if (!target || target === user.id) return json({ error: "Choose another member." }, 400);
+    await env.db.prepare("INSERT OR IGNORE INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)").bind(user.id, target, new Date().toISOString()).run();
+    return json({ ok: true, message: "Member blocked." });
+  }
+  if (request.method === "POST" && url.pathname === "/api/report") {
+    const user = await currentUser(request, env.db); if (!user) return json({ error: "Please log in." }, 401);
+    let body; try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+    const target = String(body.user_id || ""), reason = String(body.reason || "").trim(), details = String(body.details || "").trim();
+    if (!target || target === user.id || !reason || reason.length > 80 || details.length > 1000) return json({ error: "Enter a valid report reason and details." }, 400);
+    await env.db.prepare("INSERT INTO reports (reporter_id, reported_user_id, reason, details, status, created_at) VALUES (?, ?, ?, ?, 'open', ?)").bind(user.id, target, reason, details, new Date().toISOString()).run();
+    return json({ ok: true, message: "Report submitted for review." }, 201);
+  }
+  if (request.method === "DELETE" && url.pathname === "/api/account") {
+    const user = await currentUser(request, env.db); if (!user) return json({ error: "Please log in." }, 401);
+    await env.db.batch([
+      env.db.prepare("DELETE FROM messages WHERE sender_id=? OR receiver_id=?").bind(user.id,user.id),
+      env.db.prepare("DELETE FROM interests WHERE from_user_id=? OR to_user_id=?").bind(user.id,user.id),
+      env.db.prepare("DELETE FROM reports WHERE reporter_id=? OR reported_user_id=?").bind(user.id,user.id),
+      env.db.prepare("DELETE FROM blocks WHERE blocker_id=? OR blocked_id=?").bind(user.id,user.id),
+      env.db.prepare("DELETE FROM profile_photos WHERE user_id=?").bind(user.id),
+      env.db.prepare("DELETE FROM sessions WHERE user_id=?").bind(user.id),
+      env.db.prepare("DELETE FROM member_profiles WHERE user_id=?").bind(user.id),
+      env.db.prepare("DELETE FROM profiles WHERE user_id=?").bind(user.id),
+      env.db.prepare("DELETE FROM users WHERE id=?").bind(user.id)
+    ]);
+    return json({ ok: true }, 200, { "set-cookie": sessionCookie("", 0) });
+  }
+  if (request.method === "GET" && url.pathname === "/api/admin") {
+    const user = await currentUser(request, env.db); if (!user) return json({ error: "Please log in." }, 401);
+    const role = await env.db.prepare("SELECT user_id FROM admin_roles WHERE user_id=?").bind(user.id).first();
+    if (!role) return json({ error: "Admin access required." }, 403);
+    const counts = await env.db.prepare("SELECT (SELECT COUNT(*) FROM users) AS members, (SELECT COUNT(*) FROM profiles WHERE visibility='public') AS public_profiles, (SELECT COUNT(*) FROM reports WHERE status='open') AS open_reports").first();
+    const reports = await env.db.prepare("SELECT r.id,r.reporter_id,r.reported_user_id,r.reason,r.details,r.status,r.created_at,p.full_name AS reported_name FROM reports r LEFT JOIN profiles p ON p.user_id=r.reported_user_id ORDER BY r.created_at DESC LIMIT 100").all();
+    return json({ counts, reports: reports.results || [] });
+  }
+  if (request.method === "PATCH" && url.pathname === "/api/admin/reports") {
+    const user = await currentUser(request, env.db); if (!user) return json({ error: "Please log in." }, 401);
+    const role = await env.db.prepare("SELECT user_id FROM admin_roles WHERE user_id=?").bind(user.id).first();
+    if (!role) return json({ error: "Admin access required." }, 403);
+    let body; try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+    const status = ["reviewed","dismissed"].includes(body.status) ? body.status : "";
+    const id = Number(body.id); if (!id || !status) return json({ error: "Invalid moderation update." }, 400);
+    await env.db.prepare("UPDATE reports SET status=? WHERE id=?").bind(status,id).run();
+    return json({ ok: true });
+  }
+  if (request.method === "POST" && url.pathname === "/api/photos") {
+    const user = await currentUser(request, env.db); if (!user) return json({ error: "Please log in." }, 401);
+    if (!env.PHOTOS) return json({ error: "Photo storage is not configured. Create the R2 bucket and add the PHOTOS binding." }, 503);
+    const form = await request.formData(); const file = form.get("photo");
+    if (!file || typeof file.arrayBuffer !== "function") return json({ error: "Choose an image file." }, 400);
+    if (!["image/jpeg","image/png","image/webp"].includes(file.type) || file.size > 5*1024*1024) return json({ error: "Use JPG, PNG or WebP up to 5 MB." }, 400);
+    const key = user.id + "/" + randomId(18);
+    await env.PHOTOS.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
+    await env.db.prepare("INSERT INTO profile_photos (user_id, object_key, is_primary, created_at) VALUES (?, ?, 1, ?)").bind(user.id,key,new Date().toISOString()).run();
+    return json({ ok: true, photo_url: "/api/photos/" + encodeURIComponent(key) }, 201);
+  }
+  if (request.method === "GET" && url.pathname.startsWith("/api/photos/")) {
+    const key = decodeURIComponent(url.pathname.slice("/api/photos/".length));
+    const row = await env.db.prepare("SELECT user_id FROM profile_photos WHERE object_key=?").bind(key).first();
+    if (!row || !env.PHOTOS) return json({ error: "Photo not found." }, 404);
+    const viewer = await currentUser(request, env.db);
+    const owner = await env.db.prepare("SELECT visibility FROM profiles WHERE user_id=?").bind(row.user_id).first();
+    if ((!viewer || viewer.id !== row.user_id) && (!owner || owner.visibility !== "public")) return json({ error: "Photo is private." }, 403);
+    const object = await env.PHOTOS.get(key); if (!object) return json({ error: "Photo not found." }, 404);
+    return new Response(object.body, { headers: { "content-type": object.httpMetadata?.contentType || "application/octet-stream", "cache-control": "private, max-age=300", "x-content-type-options": "nosniff" } });
   }
   if (request.method === "GET" && url.pathname === "/api/profile") {
     const user = await currentUser(request, env.db);
@@ -176,7 +256,7 @@ async function handleApi(request, env) {
     if (!["woman", "man", "other", "female", "male"].includes(gender)) return json({ error: "Choose a valid gender." }, 400);
     if (!city || city.length > 100) return json({ error: "Enter your city." }, 400);
     const now = new Date().toISOString();
-    await env.db.prepare("INSERT INTO profiles (user_id, full_name, date_of_birth, gender, city, state, country, preferred_language, education, occupation, about_me, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET full_name=excluded.full_name, date_of_birth=excluded.date_of_birth, gender=excluded.gender, city=excluded.city, state=excluded.state, country=excluded.country, preferred_language=excluded.preferred_language, education=excluded.education, occupation=excluded.occupation, about_me=excluded.about_me, visibility=excluded.visibility")
+    await env.db.prepare("INSERT INTO profiles (user_id, full_name, date_of_birth, gender, city, state, country, preferred_language, education, occupation, about_me, visibility, created_for, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET full_name=excluded.full_name, date_of_birth=excluded.date_of_birth, gender=excluded.gender, city=excluded.city, state=excluded.state, country=excluded.country, preferred_language=excluded.preferred_language, education=excluded.education, occupation=excluded.occupation, about_me=excluded.about_me, visibility=excluded.visibility")
       .bind(user.id, fullName, dob, gender, city, String(body.state || "").slice(0,100), String(body.country || "India").slice(0,100), language.slice(0,60), String(body.education || "").slice(0,120), String(body.occupation || "").slice(0,120), String(body.about_me || "").slice(0,1000), visibility, now).run();
     await env.db.prepare("INSERT INTO member_profiles (user_id, full_name, visibility, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET full_name=excluded.full_name, visibility=excluded.visibility").bind(user.id, fullName, visibility, now).run();
     return json({ ok: true, message: "Profile saved.", visibility });
