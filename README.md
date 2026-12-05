@@ -4,6 +4,8 @@ Cloudflare Worker + D1 matrimonial application.
 
 ## Current application features
 - Email/password registration and login with hashed passwords and secure session cookies
+- Expanded matrimonial profiles: religion, caste/sub-caste, marital status, height, lifestyle, family background, career/income, horoscope basics and partner preferences
+- Photo URL with private/member/public visibility controls
 - Member profile editing and private/public visibility
 - Public profile search with age, gender, city, language and education filters
 - Profile ID lookup and paginated profile results
@@ -23,7 +25,7 @@ Run from repository root:
 npx wrangler d1 migrations apply shadivivah --remote
 npx wrangler deploy --config=wrangler.jsonc --compatibility-date=2025-01-01
 ```
-Migration `migrations/0002_member_safety_admin.sql` adds the profile creator field, reports, blocks and admin roles. Apply migrations before using the new APIs.
+Apply migrations in order. `0002_member_safety_admin.sql` adds the profile creator field, reports, blocks and admin roles. `0003_full_matrimonial_profiles.sql` adds detailed marriage fields and search indexes.
 
 ## Grant the first administrator
 1. Register a normal account and log in.
@@ -48,10 +50,13 @@ After deployment:
 - `/api/health` returns `{"status":"ok","database":true}`
 - Create two separate adult test accounts using different email addresses.
 - Edit and publish each profile; verify each appears in search.
-- Search by ID, age, gender, city, education and language; verify profile details open.
+- Search by ID, age, gender, city, education, language, religion, caste, marital status and photo availability; verify profile details open.
 - Send interest from account A; accept from account B; exchange messages.
 - Test report and block APIs using two disposable accounts.
 - Confirm normal members receive 403 from `/api/admin`; admin can open `/admin.html`.
 - Test account deletion only with a disposable test account.
 
 Do not use real members' personal information until privacy notices, consent, data retention/deletion and security controls have been reviewed.
+
+## Free membership policy
+All core member features are intended to remain free. No paid VIP gate or subscription check is used. Featured placement should be governed by transparent moderation/profile-quality rules, not payment. Photo URLs are externally hosted; image upload/storage is not included in this D1-only deployment.
