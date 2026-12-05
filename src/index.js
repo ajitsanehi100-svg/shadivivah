@@ -103,17 +103,26 @@ async function handleApi(request, env) {
     }
   }
   if (request.method === "POST" && url.pathname === "/api/login") {
-    let body;
-    try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
-    const email = String(body.email || "").trim().toLowerCase();
-    const password = String(body.password || "");
-    if (!validEmail(email) || !password) return json({ error: "Enter your email and password." }, 400);
-    const user = await env.db.prepare("SELECT id, email, password_hash, password_salt FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(email).first();
-    if (!user) return json({ error: "Email or password is incorrect." }, 401);
-    const calculated = await derivePassword(password, user.password_salt);
-    if (calculated !== user.password_hash) return json({ error: "Email or password is incorrect." }, 401);
-    const session = await createSession(env.db, user.id);
-    return json({ ok: true, user: { id: user.id, email: user.email } }, 200, { "set-cookie": sessionCookie(session.token, SESSION_DAYS * 86400) });
+    try {
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      if (!validEmail(email) || !password) return json({ error: "Enter your email and password." }, 400);
+      const user = await env.db.prepare("SELECT id, email, password_hash, password_salt FROM users WHERE email = ? COLLATE NOCASE LIMIT 1").bind(email).first();
+      if (!user) return json({ error: "Email or password is incorrect." }, 401);
+      if (!user.password_salt || !user.password_hash) {
+        console.error("Login failed: account password fields are missing");
+        return json({ error: "This account needs a password reset. Please contact support." }, 500);
+      }
+      const calculated = await derivePassword(password, user.password_salt);
+      if (calculated !== user.password_hash) return json({ error: "Email or password is incorrect." }, 401);
+      const session = await createSession(env.db, user.id);
+      return json({ ok: true, user: { id: user.id, email: user.email } }, 200, { "set-cookie": sessionCookie(session.token, SESSION_DAYS * 86400) });
+    } catch (error) {
+      console.error("Login handler failed:", error?.name || "Error", error?.message || "Unknown error", error?.stack || "");
+      return json({ error: "Login service temporarily unavailable. Please try again." }, 500);
+    }
   }
   if (request.method === "GET" && url.pathname === "/api/me") {
     const user = await currentUser(request, env.db);
@@ -346,6 +355,7 @@ export default {
       if (env.ASSETS) return env.ASSETS.fetch(request);
       return new Response("Static asset binding is not configured.", { status: 503 });
     } catch (error) {
+      console.error("Worker request failed:", url.pathname, error?.name || "Error", error?.message || "Unknown error", error?.stack || "");
       return json({ error: "Unexpected server error." }, 500);
     }
   }
