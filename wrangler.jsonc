@@ -1,3 +1,4 @@
+// D1-only deployment config; keep this file as the single source of Worker bindings.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "shadivivah",
