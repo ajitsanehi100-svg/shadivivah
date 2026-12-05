@@ -15,7 +15,10 @@
       "database_id": "e3685c7f-0525-4c17-b4ba-127e2acb8422"
     }
   ],
-  "r2_buckets": [\n    { "binding": "PHOTOS", "bucket_name": "jeevan-saathi-photos" }\n  ],\n  "observability": {
+  "r2_buckets": [
+    { "binding": "PHOTOS", "bucket_name": "jeevan-saathi-photos" }
+  ],
+  "observability": {
     "enabled": true
   }
 }
