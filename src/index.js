@@ -58,15 +58,24 @@ async function handleApi(request, env) {
   if (!env.db) return json({ error: "Database binding 'db' is not configured." }, 503);
   const url = new URL(request.url);
   if (request.method === "GET" && url.pathname === "/api/health") {
-    try {
-      await env.db.prepare("SELECT 1 AS ok").first();
-      await env.db.prepare("SELECT password_hash, password_salt FROM users LIMIT 0").all();
-      await env.db.prepare("SELECT religion, caste, marital_status, photo_url FROM profiles LIMIT 0").all();
-      await env.db.prepare("SELECT status FROM reports LIMIT 0").all();
-      return json({ status: "ok", database: true, schema: "current" });
-    } catch {
-      return json({ status: "error", database: false, schema: "check migrations 0002 and 0003" }, 503);
+    const checks = [
+      ["database_connection", "SELECT 1 AS ok"],
+      ["users_table", "SELECT id, email, password_hash, password_salt FROM users LIMIT 0"],
+      ["profiles_base_table", "SELECT user_id, full_name, date_of_birth, gender, city FROM profiles LIMIT 0"],
+      ["profiles_v2", "SELECT created_for FROM profiles LIMIT 0"],
+      ["profiles_v3", "SELECT religion, caste, marital_status, photo_url, photo_visibility, featured, profile_completed FROM profiles LIMIT 0"],
+      ["reports_table", "SELECT status FROM reports LIMIT 0"],
+      ["blocks_table", "SELECT blocker_id, blocked_id FROM blocks LIMIT 0"],
+      ["admin_roles_table", "SELECT user_id, role FROM admin_roles LIMIT 0"]
+    ];
+    for (const [name, sql] of checks) {
+      try { await env.db.prepare(sql).all(); }
+      catch (error) {
+        console.error("Health check failed:", name, error?.message || "Database query failed");
+        return json({ status: "error", database: name === "database_connection" ? false : true, failed_check: name, hint: "Check the D1 migration history and existing table schema." }, 503);
+      }
     }
+    return json({ status: "ok", database: true, schema: "current" });
   }
   if (["POST", "PATCH", "PUT", "DELETE"].includes(request.method)) {
     const origin = request.headers.get("Origin");
