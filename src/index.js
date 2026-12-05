@@ -86,7 +86,7 @@ async function handleApi(request, env) {
     try {
       await env.db.batch([
         env.db.prepare("INSERT INTO users (id, email, password_hash, password_salt) VALUES (?, ?, ?, ?)").bind(userId, email, passwordHash, salt),
-        env.db.prepare("INSERT INTO profiles (user_id, full_name, visibility) VALUES (?, ?, ?)").bind(userId, fullName, "private"),
+        env.db.prepare("INSERT INTO profiles (user_id, full_name, date_of_birth, gender, city, country, preferred_language, visibility) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(userId, fullName, String(body.date_of_birth || ""), String(body.gender || ""), String(body.city || ""), "India", String(body.preferred_language || ""), "private"),
         env.db.prepare("INSERT INTO member_profiles (user_id, full_name, visibility) VALUES (?, ?, ?)").bind(userId, fullName, "private")
       ]);
       const session = await createSession(env.db, userId);
@@ -184,6 +184,48 @@ async function handleApi(request, env) {
     if (prior) return json({ ok: true, message: "Interest already sent." });
     await env.db.prepare("INSERT INTO interests (from_user_id, to_user_id, status) VALUES (?, ?, 'pending')").bind(user.id, target).run();
     return json({ ok: true, message: "Interest sent." }, 201);
+  }
+  if (request.method === "GET" && url.pathname === "/api/interests") {
+    const user = await currentUser(request, env.db);
+    if (!user) return json({ error: "Please log in." }, 401);
+    const incoming = await env.db.prepare("SELECT i.id, i.from_user_id, i.status, i.created_at, p.full_name FROM interests i JOIN profiles p ON p.user_id=i.from_user_id WHERE i.to_user_id=? ORDER BY i.created_at DESC LIMIT 100").bind(user.id).all();
+    const outgoing = await env.db.prepare("SELECT i.id, i.to_user_id, i.status, i.created_at, p.full_name FROM interests i JOIN profiles p ON p.user_id=i.to_user_id WHERE i.from_user_id=? ORDER BY i.created_at DESC LIMIT 100").bind(user.id).all();
+    return json({ incoming: incoming.results || [], outgoing: outgoing.results || [] });
+  }
+  if (request.method === "PATCH" && url.pathname === "/api/interests") {
+    const user = await currentUser(request, env.db);
+    if (!user) return json({ error: "Please log in." }, 401);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+    const status = body.status === "accepted" ? "accepted" : body.status === "rejected" ? "rejected" : "";
+    const id = Number(body.id);
+    if (!id || !status) return json({ error: "Invalid interest update." }, 400);
+    const result = await env.db.prepare("UPDATE interests SET status=? WHERE id=? AND to_user_id=? AND status='pending'").bind(status, id, user.id).run();
+    if (!result.meta?.changes) return json({ error: "Pending request not found." }, 404);
+    return json({ ok: true, status });
+  }
+  if (request.method === "GET" && url.pathname === "/api/messages") {
+    const user = await currentUser(request, env.db);
+    if (!user) return json({ error: "Please log in." }, 401);
+    const peer = String(url.searchParams.get("with") || "");
+    if (!peer) return json({ error: "Select a member." }, 400);
+    const allowed = await env.db.prepare("SELECT id FROM interests WHERE status='accepted' AND ((from_user_id=? AND to_user_id=?) OR (from_user_id=? AND to_user_id=?)) LIMIT 1").bind(user.id, peer, peer, user.id).first();
+    if (!allowed) return json({ error: "Messaging is available after an interest is accepted." }, 403);
+    const rows = await env.db.prepare("SELECT id, sender_id, receiver_id, message_text, created_at FROM messages WHERE (sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?) ORDER BY created_at ASC LIMIT 200").bind(user.id, peer, peer, user.id).all();
+    return json({ messages: rows.results || [] });
+  }
+  if (request.method === "POST" && url.pathname === "/api/messages") {
+    const user = await currentUser(request, env.db);
+    if (!user) return json({ error: "Please log in." }, 401);
+    let body;
+    try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400); }
+    const peer = String(body.receiver_id || "");
+    const message = String(body.message_text || "").trim();
+    if (!peer || peer === user.id || !message || message.length > 2000) return json({ error: "Enter a message up to 2,000 characters." }, 400);
+    const allowed = await env.db.prepare("SELECT id FROM interests WHERE status='accepted' AND ((from_user_id=? AND to_user_id=?) OR (from_user_id=? AND to_user_id=?)) LIMIT 1").bind(user.id, peer, peer, user.id).first();
+    if (!allowed) return json({ error: "Messaging is available after an interest is accepted." }, 403);
+    await env.db.prepare("INSERT INTO messages (sender_id, receiver_id, message_text) VALUES (?, ?, ?)").bind(user.id, peer, message).run();
+    return json({ ok: true }, 201);
   }
   if (url.pathname.startsWith("/api/")) return json({ error: "API endpoint not found." }, 404);
   return null;
