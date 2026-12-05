@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "shadivivah",
   "main": "src/index.js",
-  "compatibility_date": "2026-12-06",
+  "compatibility_date": "2025-01-01",
   "assets": {
     "directory": "./",
     "binding": "ASSETS",
