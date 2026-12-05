@@ -150,14 +150,14 @@ async function handleApi(request, env) {
     const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") || 12)));
     const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
     const rows = await env.db.prepare(
-      "SELECT p.user_id, p.full_name, p.date_of_birth, p.gender, p.city, p.state, p.country, p.preferred_language, p.education, p.occupation, p.about_me FROM profiles p WHERE " + clauses.join(" AND ") + " ORDER BY p.created_at DESC LIMIT ? OFFSET ?"
+      "SELECT p.user_id, p.full_name, p.date_of_birth, p.gender, p.city, p.state, p.country, p.preferred_language, p.education, p.occupation, p.about_me, (SELECT object_key FROM profile_photos ph WHERE ph.user_id=p.user_id ORDER BY ph.created_at DESC LIMIT 1) AS photo_key FROM profiles p WHERE " + clauses.join(" AND ") + " ORDER BY p.created_at DESC LIMIT ? OFFSET ?"
     ).bind(...values, limit + 1, offset).all();
     const result = (rows.results || []).map(p => {
       const birth = new Date(p.date_of_birth + "T00:00:00Z");
       let age = today.getUTCFullYear() - birth.getUTCFullYear();
       const monthDiff = today.getUTCMonth() - birth.getUTCMonth();
       if (monthDiff < 0 || (monthDiff === 0 && today.getUTCDate() < birth.getUTCDate())) age--;
-      return { id: p.user_id, full_name: p.full_name, age, gender: p.gender, city: p.city, state: p.state, country: p.country, preferred_language: p.preferred_language, education: p.education, occupation: p.occupation, about_me: p.about_me };
+      return { id: p.user_id, full_name: p.full_name, age, gender: p.gender, city: p.city, state: p.state, country: p.country, preferred_language: p.preferred_language, education: p.education, occupation: p.occupation, about_me: p.about_me, photo_url: p.photo_key ? "/api/photos/" + encodeURIComponent(p.photo_key) : null };
     });
     return json({ profiles: result.slice(0, limit), has_more: result.length > limit, next_offset: offset + limit });
   }
