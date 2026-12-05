@@ -129,6 +129,7 @@ async function handleApi(request, env) {
     const gender = url.searchParams.get("gender");
     const city = url.searchParams.get("city");
     const language = url.searchParams.get("language");
+    const education = url.searchParams.get("education");
     const clauses = ["p.visibility = 'public'", "p.date_of_birth IS NOT NULL", "p.gender IS NOT NULL"];
     const values = [];
     const today = new Date();
@@ -139,6 +140,7 @@ async function handleApi(request, env) {
     if (gender && gender !== "all") { clauses.push("p.gender = ?"); values.push(gender); }
     if (city) { clauses.push("p.city = ?"); values.push(city); }
     if (language) { clauses.push("p.preferred_language = ?"); values.push(language); }
+    if (education) { clauses.push("p.education = ?"); values.push(education); }
     const rows = await env.db.prepare(
       "SELECT p.user_id, p.full_name, p.date_of_birth, p.gender, p.city, p.state, p.country, p.preferred_language, p.education, p.occupation, p.about_me FROM profiles p WHERE " + clauses.join(" AND ") + " ORDER BY p.created_at DESC LIMIT 50"
     ).bind(...values).all();
