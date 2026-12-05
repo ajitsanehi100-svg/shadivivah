@@ -261,7 +261,7 @@ async function handleApi(request, env) {
     if (!city || city.length > 100) return json({ error: "Enter your city." }, 400);
     const now = new Date().toISOString();
     const extraKeys = ["religion","caste","sub_caste","marital_status","height_cm","diet","smoking","drinking","family_type","family_status","family_values","father_occupation","mother_occupation","siblings","annual_income","working_with","work_location","birth_time","birth_place","manglik","gotra","partner_age_min","partner_age_max","partner_religion","partner_caste","partner_location","photo_url","photo_visibility"];
-    const extraVals = extraKeys.map(k => { const v=body[k]; if(["height_cm","partner_age_min","partner_age_max"].includes(k)) return v===""||v==null?null:Number(v); if(k==="photo_visibility") return ["private","members","public"].includes(v)?v:"members"; return String(v||"").trim().slice(0,500); });
+    const extraVals = extraKeys.map(k => { const v=body[k]; if(["height_cm","partner_age_min","partner_age_max"].includes(k)) { const n=Number(v); return v===""||v==null||!Number.isFinite(n)?null:Math.min(k==="height_cm"?250:100,Math.max(k==="height_cm"?100:18,n)); } if(k==="photo_visibility") return ["private","members","public"].includes(v)?v:"members"; return String(v||"").trim().slice(0,500); });
     if (extraVals[26] && !/^https:\/\//i.test(extraVals[26])) return json({ error: "Photo URL must use HTTPS." }, 400);
     if (extraVals[21] && extraVals[22] && extraVals[21] > extraVals[22]) return json({ error: "Preferred minimum age cannot exceed maximum age." }, 400);
     const baseKeys = ["user_id","full_name","date_of_birth","gender","city","state","country","preferred_language","education","occupation","about_me","visibility","created_for","created_at"];
