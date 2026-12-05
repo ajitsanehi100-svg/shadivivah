@@ -189,7 +189,9 @@ async function handleApi(request, env) {
   }
   if (request.method === "DELETE" && url.pathname === "/api/account") {
     const user = await currentUser(request, env.db); if (!user) return json({ error: "Please log in." }, 401);
+    if (env.PHOTOS) { const stored = await env.PHOTOS.list({ prefix: user.id + "/" }); if (stored.objects?.length) await env.PHOTOS.delete(stored.objects.map(o => o.key)); }
     await env.db.batch([
+      env.db.prepare("DELETE FROM admin_roles WHERE user_id=?").bind(user.id),
       env.db.prepare("DELETE FROM messages WHERE sender_id=? OR receiver_id=?").bind(user.id,user.id),
       env.db.prepare("DELETE FROM interests WHERE from_user_id=? OR to_user_id=?").bind(user.id,user.id),
       env.db.prepare("DELETE FROM reports WHERE reporter_id=? OR reported_user_id=?").bind(user.id,user.id),
