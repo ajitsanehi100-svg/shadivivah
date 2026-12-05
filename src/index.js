@@ -38,8 +38,8 @@ async function createSession(db, userId) {
   const token = randomId(32);
   const tokenHash = await sha256(token);
   const expires = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
-  await db.prepare("INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, ?)")
-    .bind(randomId(16), userId, tokenHash, expires).run();
+  await db.prepare("INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)")
+    .bind(randomId(16), userId, tokenHash, expires, new Date().toISOString()).run();
   return { token, expires };
 }
 async function currentUser(request, db) {
@@ -90,10 +90,11 @@ async function handleApi(request, env) {
     const salt = randomId(16);
     const passwordHash = await derivePassword(password, salt);
     try {
+      const now = new Date().toISOString();
       await env.db.batch([
-        env.db.prepare("INSERT INTO users (id, email, password_hash, password_salt) VALUES (?, ?, ?, ?)").bind(userId, email, passwordHash, salt),
-        env.db.prepare("INSERT INTO profiles (user_id, full_name, date_of_birth, gender, city, country, preferred_language, visibility) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(userId, fullName, String(body.date_of_birth || ""), String(body.gender || ""), String(body.city || ""), "India", String(body.preferred_language || ""), "private"),
-        env.db.prepare("INSERT INTO member_profiles (user_id, full_name, visibility) VALUES (?, ?, ?)").bind(userId, fullName, "private")
+        env.db.prepare("INSERT INTO users (id, email, password_hash, password_salt, created_at) VALUES (?, ?, ?, ?, ?)").bind(userId, email, passwordHash, salt, now),
+        env.db.prepare("INSERT INTO profiles (user_id, full_name, date_of_birth, gender, city, country, preferred_language, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(userId, fullName, dob, gender, city, "India", String(body.preferred_language || ""), "private", now),
+        env.db.prepare("INSERT INTO member_profiles (user_id, full_name, visibility, created_at) VALUES (?, ?, ?, ?)").bind(userId, fullName, "private", now)
       ]);
       const session = await createSession(env.db, userId);
       return json({ ok: true, user: { id: userId, email, full_name: fullName } }, 201, { "set-cookie": sessionCookie(session.token, SESSION_DAYS * 86400) });
@@ -174,9 +175,10 @@ async function handleApi(request, env) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || new Date(dob + "T00:00:00Z") >= new Date(Date.now() - 18 * 365.2425 * 86400000)) return json({ error: "You must be at least 18 and enter a valid date of birth." }, 400);
     if (!["woman", "man", "other", "female", "male"].includes(gender)) return json({ error: "Choose a valid gender." }, 400);
     if (!city || city.length > 100) return json({ error: "Enter your city." }, 400);
-    await env.db.prepare("UPDATE profiles SET full_name=?, date_of_birth=?, gender=?, city=?, state=?, country=?, preferred_language=?, education=?, occupation=?, about_me=?, visibility=? WHERE user_id=?")
-      .bind(fullName, dob, gender, city, String(body.state || "").slice(0,100), String(body.country || "India").slice(0,100), language.slice(0,60), String(body.education || "").slice(0,120), String(body.occupation || "").slice(0,120), String(body.about_me || "").slice(0,1000), visibility, user.id).run();
-    await env.db.prepare("UPDATE member_profiles SET full_name=?, visibility=? WHERE user_id=?").bind(fullName, visibility, user.id).run();
+    const now = new Date().toISOString();
+    await env.db.prepare("INSERT INTO profiles (user_id, full_name, date_of_birth, gender, city, state, country, preferred_language, education, occupation, about_me, visibility, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET full_name=excluded.full_name, date_of_birth=excluded.date_of_birth, gender=excluded.gender, city=excluded.city, state=excluded.state, country=excluded.country, preferred_language=excluded.preferred_language, education=excluded.education, occupation=excluded.occupation, about_me=excluded.about_me, visibility=excluded.visibility")
+      .bind(user.id, fullName, dob, gender, city, String(body.state || "").slice(0,100), String(body.country || "India").slice(0,100), language.slice(0,60), String(body.education || "").slice(0,120), String(body.occupation || "").slice(0,120), String(body.about_me || "").slice(0,1000), visibility, now).run();
+    await env.db.prepare("INSERT INTO member_profiles (user_id, full_name, visibility, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET full_name=excluded.full_name, visibility=excluded.visibility").bind(user.id, fullName, visibility, now).run();
     return json({ ok: true, message: "Profile saved.", visibility });
   }
   if (request.method === "POST" && url.pathname === "/api/interests") {
@@ -190,7 +192,7 @@ async function handleApi(request, env) {
     if (!exists) return json({ error: "This profile is not available." }, 404);
     const prior = await env.db.prepare("SELECT id FROM interests WHERE from_user_id=? AND to_user_id=?").bind(user.id, target).first();
     if (prior) return json({ ok: true, message: "Interest already sent." });
-    await env.db.prepare("INSERT INTO interests (from_user_id, to_user_id, status) VALUES (?, ?, 'pending')").bind(user.id, target).run();
+    await env.db.prepare("INSERT INTO interests (from_user_id, to_user_id, status, created_at) VALUES (?, ?, 'pending', ?)").bind(user.id, target, new Date().toISOString()).run();
     return json({ ok: true, message: "Interest sent." }, 201);
   }
   if (request.method === "GET" && url.pathname === "/api/interests") {
@@ -232,7 +234,7 @@ async function handleApi(request, env) {
     if (!peer || peer === user.id || !message || message.length > 2000) return json({ error: "Enter a message up to 2,000 characters." }, 400);
     const allowed = await env.db.prepare("SELECT id FROM interests WHERE status='accepted' AND ((from_user_id=? AND to_user_id=?) OR (from_user_id=? AND to_user_id=?)) LIMIT 1").bind(user.id, peer, peer, user.id).first();
     if (!allowed) return json({ error: "Messaging is available after an interest is accepted." }, 403);
-    await env.db.prepare("INSERT INTO messages (sender_id, receiver_id, message_text) VALUES (?, ?, ?)").bind(user.id, peer, message).run();
+    await env.db.prepare("INSERT INTO messages (sender_id, receiver_id, message_text, created_at) VALUES (?, ?, ?, ?)").bind(user.id, peer, message, new Date().toISOString()).run();
     return json({ ok: true }, 201);
   }
   if (url.pathname.startsWith("/api/")) return json({ error: "API endpoint not found." }, 404);
