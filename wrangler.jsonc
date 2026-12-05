@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "shadivivah",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-06",
+  "assets": {
+    "directory": "./",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/welcome"]
+  },
+  "d1_databases": [
+    {
+      "binding": "db",
+      "database_name": "REPLACE_WITH_EXACT_D1_DATABASE_NAME",
+      "database_id": "e3685c7f-0525-4c17-b4ba-127e2acb8422"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
