@@ -159,14 +159,14 @@ async function handleApi(request, env) {
     const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") || 12)));
     const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
     const rows = await env.db.prepare(
-      "SELECT p.user_id, p.full_name, p.date_of_birth, p.gender, p.city, p.state, p.country, p.preferred_language, p.education, p.occupation, p.about_me, (SELECT object_key FROM profile_photos ph WHERE ph.user_id=p.user_id ORDER BY ph.created_at DESC LIMIT 1) AS photo_key FROM profiles p WHERE " + clauses.join(" AND ") + " ORDER BY p.created_at DESC LIMIT ? OFFSET ?"
+      "SELECT p.user_id, p.full_name, p.date_of_birth, p.gender, p.city, p.state, p.country, p.preferred_language, p.education, p.occupation, p.about_me FROM profiles p WHERE " + clauses.join(" AND ") + " ORDER BY p.created_at DESC LIMIT ? OFFSET ?"
     ).bind(...values, limit + 1, offset).all();
     const result = (rows.results || []).map(p => {
       const birth = new Date(p.date_of_birth + "T00:00:00Z");
       let age = today.getUTCFullYear() - birth.getUTCFullYear();
       const monthDiff = today.getUTCMonth() - birth.getUTCMonth();
       if (monthDiff < 0 || (monthDiff === 0 && today.getUTCDate() < birth.getUTCDate())) age--;
-      return { id: p.user_id, full_name: p.full_name, age, gender: p.gender, city: p.city, state: p.state, country: p.country, preferred_language: p.preferred_language, education: p.education, occupation: p.occupation, about_me: p.about_me, photo_url: p.photo_key ? "/api/photos/" + encodeURIComponent(p.photo_key) : null };
+      return { id: p.user_id, full_name: p.full_name, age, gender: p.gender, city: p.city, state: p.state, country: p.country, preferred_language: p.preferred_language, education: p.education, occupation: p.occupation, about_me: p.about_me };
     });
     return json({ profiles: result.slice(0, limit), has_more: result.length > limit, next_offset: offset + limit });
   }
@@ -198,7 +198,6 @@ async function handleApi(request, env) {
   }
   if (request.method === "DELETE" && url.pathname === "/api/account") {
     const user = await currentUser(request, env.db); if (!user) return json({ error: "Please log in." }, 401);
-    if (env.PHOTOS) { const stored = await env.PHOTOS.list({ prefix: user.id + "/" }); if (stored.objects?.length) await env.PHOTOS.delete(stored.objects.map(o => o.key)); }
     await env.db.batch([
       env.db.prepare("DELETE FROM admin_roles WHERE user_id=?").bind(user.id),
       env.db.prepare("DELETE FROM messages WHERE sender_id=? OR receiver_id=?").bind(user.id,user.id),
@@ -230,27 +229,6 @@ async function handleApi(request, env) {
     const id = Number(body.id); if (!id || !status) return json({ error: "Invalid moderation update." }, 400);
     await env.db.prepare("UPDATE reports SET status=? WHERE id=?").bind(status,id).run();
     return json({ ok: true });
-  }
-  if (request.method === "POST" && url.pathname === "/api/photos") {
-    const user = await currentUser(request, env.db); if (!user) return json({ error: "Please log in." }, 401);
-    if (!env.PHOTOS) return json({ error: "Photo storage is not configured. Create the R2 bucket and add the PHOTOS binding." }, 503);
-    const form = await request.formData(); const file = form.get("photo");
-    if (!file || typeof file.arrayBuffer !== "function") return json({ error: "Choose an image file." }, 400);
-    if (!["image/jpeg","image/png","image/webp"].includes(file.type) || file.size > 5*1024*1024) return json({ error: "Use JPG, PNG or WebP up to 5 MB." }, 400);
-    const key = user.id + "/" + randomId(18);
-    await env.PHOTOS.put(key, await file.arrayBuffer(), { httpMetadata: { contentType: file.type } });
-    await env.db.prepare("INSERT INTO profile_photos (user_id, object_key, is_primary, created_at) VALUES (?, ?, 1, ?)").bind(user.id,key,new Date().toISOString()).run();
-    return json({ ok: true, photo_url: "/api/photos/" + encodeURIComponent(key) }, 201);
-  }
-  if (request.method === "GET" && url.pathname.startsWith("/api/photos/")) {
-    const key = decodeURIComponent(url.pathname.slice("/api/photos/".length));
-    const row = await env.db.prepare("SELECT user_id FROM profile_photos WHERE object_key=?").bind(key).first();
-    if (!row || !env.PHOTOS) return json({ error: "Photo not found." }, 404);
-    const viewer = await currentUser(request, env.db);
-    const owner = await env.db.prepare("SELECT visibility FROM profiles WHERE user_id=?").bind(row.user_id).first();
-    if ((!viewer || viewer.id !== row.user_id) && (!owner || owner.visibility !== "public")) return json({ error: "Photo is private." }, 403);
-    const object = await env.PHOTOS.get(key); if (!object) return json({ error: "Photo not found." }, 404);
-    return new Response(object.body, { headers: { "content-type": object.httpMetadata?.contentType || "application/octet-stream", "cache-control": "private, max-age=300", "x-content-type-options": "nosniff" } });
   }
   if (request.method === "GET" && url.pathname === "/api/profile") {
     const user = await currentUser(request, env.db);
