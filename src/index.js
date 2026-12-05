@@ -142,9 +142,16 @@ async function handleApi(request, env) {
     if (city) { clauses.push("p.city = ?"); values.push(city); }
     if (language) { clauses.push("p.preferred_language = ?"); values.push(language); }
     if (education) { clauses.push("p.education = ?"); values.push(education); }
+    const viewer = await currentUser(request, env.db);
+    if (viewer) {
+      clauses.push("p.user_id <> ?", "NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=p.user_id)", "NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=p.user_id AND b.blocked_id=?)");
+      values.push(viewer.id, viewer.id, viewer.id);
+    }
+    const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") || 12)));
+    const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
     const rows = await env.db.prepare(
-      "SELECT p.user_id, p.full_name, p.date_of_birth, p.gender, p.city, p.state, p.country, p.preferred_language, p.education, p.occupation, p.about_me FROM profiles p WHERE " + clauses.join(" AND ") + " ORDER BY p.created_at DESC LIMIT 50"
-    ).bind(...values).all();
+      "SELECT p.user_id, p.full_name, p.date_of_birth, p.gender, p.city, p.state, p.country, p.preferred_language, p.education, p.occupation, p.about_me FROM profiles p WHERE " + clauses.join(" AND ") + " ORDER BY p.created_at DESC LIMIT ? OFFSET ?"
+    ).bind(...values, limit + 1, offset).all();
     const result = (rows.results || []).map(p => {
       const birth = new Date(p.date_of_birth + "T00:00:00Z");
       let age = today.getUTCFullYear() - birth.getUTCFullYear();
