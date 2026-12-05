@@ -140,6 +140,10 @@ async function handleApi(request, env) {
     const city = url.searchParams.get("city");
     const language = url.searchParams.get("language");
     const education = url.searchParams.get("education");
+    const religion = url.searchParams.get("religion");
+    const caste = url.searchParams.get("caste");
+    const maritalStatus = url.searchParams.get("maritalStatus");
+    const hasPhoto = url.searchParams.get("hasPhoto");
     const clauses = ["p.visibility = 'public'", "p.date_of_birth IS NOT NULL", "p.gender IS NOT NULL"];
     const values = [];
     const today = new Date();
@@ -151,6 +155,10 @@ async function handleApi(request, env) {
     if (city) { clauses.push("p.city = ?"); values.push(city); }
     if (language) { clauses.push("p.preferred_language = ?"); values.push(language); }
     if (education) { clauses.push("p.education = ?"); values.push(education); }
+    if (religion) { clauses.push("p.religion = ?"); values.push(religion); }
+    if (caste) { clauses.push("p.caste = ?"); values.push(caste); }
+    if (maritalStatus) { clauses.push("p.marital_status = ?"); values.push(maritalStatus); }
+    if (hasPhoto === "1") clauses.push("p.photo_url != ''");
     const viewer = await currentUser(request, env.db);
     if (viewer) {
       clauses.push("p.user_id <> ?", "NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=? AND b.blocked_id=p.user_id)", "NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id=p.user_id AND b.blocked_id=?)");
@@ -159,14 +167,14 @@ async function handleApi(request, env) {
     const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit") || 12)));
     const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
     const rows = await env.db.prepare(
-      "SELECT p.user_id, p.full_name, p.date_of_birth, p.gender, p.city, p.state, p.country, p.preferred_language, p.education, p.occupation, p.about_me FROM profiles p WHERE " + clauses.join(" AND ") + " ORDER BY p.created_at DESC LIMIT ? OFFSET ?"
+      "SELECT p.user_id, p.full_name, p.date_of_birth, p.gender, p.city, p.state, p.country, p.preferred_language, p.education, p.occupation, p.about_me, p.religion, p.caste, p.sub_caste, p.marital_status, p.height_cm, p.diet, p.smoking, p.drinking, p.family_type, p.family_status, p.family_values, p.annual_income, p.working_with, p.work_location, p.photo_url, p.photo_visibility, p.featured, p.profile_completed FROM profiles p WHERE " + clauses.join(" AND ") + " ORDER BY p.created_at DESC LIMIT ? OFFSET ?"
     ).bind(...values, limit + 1, offset).all();
     const result = (rows.results || []).map(p => {
       const birth = new Date(p.date_of_birth + "T00:00:00Z");
       let age = today.getUTCFullYear() - birth.getUTCFullYear();
       const monthDiff = today.getUTCMonth() - birth.getUTCMonth();
       if (monthDiff < 0 || (monthDiff === 0 && today.getUTCDate() < birth.getUTCDate())) age--;
-      return { id: p.user_id, full_name: p.full_name, age, gender: p.gender, city: p.city, state: p.state, country: p.country, preferred_language: p.preferred_language, education: p.education, occupation: p.occupation, about_me: p.about_me };
+      return { id: p.user_id, full_name: p.full_name, age, gender: p.gender, city: p.city, state: p.state, country: p.country, preferred_language: p.preferred_language, education: p.education, occupation: p.occupation, about_me: p.about_me, religion:p.religion, caste:p.caste, sub_caste:p.sub_caste, marital_status:p.marital_status, height_cm:p.height_cm, diet:p.diet, smoking:p.smoking, drinking:p.drinking, family_type:p.family_type, family_status:p.family_status, family_values:p.family_values, annual_income:p.annual_income, working_with:p.working_with, work_location:p.work_location, photo_url:p.photo_url, featured:!!p.featured, profile_completed:p.profile_completed };
     });
     return json({ profiles: result.slice(0, limit), has_more: result.length > limit, next_offset: offset + limit });
   }
