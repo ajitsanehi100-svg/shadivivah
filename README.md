@@ -10,14 +10,12 @@ Cloudflare Worker + D1 matrimonial application.
 - Interest requests, accept/decline workflow and messaging after acceptance
 - Member report and block actions
 - Authenticated admin report dashboard
-- Private profile photo storage through Cloudflare R2 (requires bucket setup)
 - Member account deletion
 
 ## Required Cloudflare resources
 1. Worker: `shadivivah`
 2. D1 database: `shadivivah`, ID `e3685c7f-0525-4c17-b4ba-127e2acb8422`, binding `db`
 3. Static assets binding: `ASSETS`
-4. R2 bucket: `jeevan-saathi-photos`, binding `PHOTOS` (create this bucket before deploying)
 
 ## Deploy
 Run from repository root:
@@ -37,8 +35,8 @@ VALUES ('PASTE_USER_ID_HERE', 'admin', datetime('now'));
 ```
 4. Open `/admin.html` while logged in. The server verifies admin role on every API call.
 
-## Photo storage
-Create the R2 bucket named `jeevan-saathi-photos` before deployment. The Worker uses the private `PHOTOS` binding; photos are served through a Worker endpoint, not a public R2 URL.
+## File uploads
+Profile photo uploads are currently disabled. The application uses D1 for account, profile, interest, and message data; no R2 bucket is required.
 
 ## External integrations still required before a public production launch
 - Email verification and password reset need a transactional email provider and verified sender domain. Neither is configured yet.
