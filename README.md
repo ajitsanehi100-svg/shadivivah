@@ -21,7 +21,7 @@ Cloudflare Worker + D1 matrimonial application.
 Run from repository root:
 ```bash
 npx wrangler d1 migrations apply shadivivah --remote
-npx wrangler deploy --compatibility-date=2025-01-01
+npx wrangler deploy --config=wrangler.jsonc --compatibility-date=2025-01-01
 ```
 Migration `migrations/0002_member_safety_admin.sql` adds the profile creator field, reports, blocks and admin roles. Apply migrations before using the new APIs.
 
@@ -41,7 +41,6 @@ Profile photo uploads are currently disabled. The application uses D1 for accoun
 ## External integrations still required before a public production launch
 - Email verification and password reset need a transactional email provider and verified sender domain. Neither is configured yet.
 - Abuse prevention still needs rate limiting, bot protection, support process, audit logging, backup/restore testing and security/privacy review.
-- Photo uploads are private, but a photo moderation workflow is still required before opening uploads to public members.
 - First admin provisioning is a manual D1 Console operation as documented above.
 
 ## Verification checklist
@@ -49,10 +48,9 @@ After deployment:
 - `/api/health` returns `{"status":"ok","database":true}`
 - Create two separate adult test accounts using different email addresses.
 - Edit and publish each profile; verify each appears in search.
-- Search by ID, age, gender, city, education and language.
+- Search by ID, age, gender, city, education and language; verify profile details open.
 - Send interest from account A; accept from account B; exchange messages.
-- Report and block a test profile.
-- Upload a JPG/PNG/WebP after R2 is configured.
+- Test report and block APIs using two disposable accounts.
 - Confirm normal members receive 403 from `/api/admin`; admin can open `/admin.html`.
 - Test account deletion only with a disposable test account.
 
