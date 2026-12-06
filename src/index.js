@@ -224,7 +224,6 @@ async function handleApi(request, env) {
       env.db.prepare("DELETE FROM interests WHERE from_user_id=? OR to_user_id=?").bind(user.id,user.id),
       env.db.prepare("DELETE FROM reports WHERE reporter_id=? OR reported_user_id=?").bind(user.id,user.id),
       env.db.prepare("DELETE FROM blocks WHERE blocker_id=? OR blocked_id=?").bind(user.id,user.id),
-      env.db.prepare("DELETE FROM profile_photos WHERE user_id=?").bind(user.id),
       env.db.prepare("DELETE FROM sessions WHERE user_id=?").bind(user.id),
       env.db.prepare("DELETE FROM member_profiles WHERE user_id=?").bind(user.id),
       env.db.prepare("DELETE FROM profiles WHERE user_id=?").bind(user.id),
