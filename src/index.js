@@ -1,5 +1,6 @@
 const SESSION_DAYS = 14;
-const PBKDF2_ITERATIONS = 120000;
+// Cloudflare Workers WebCrypto supports PBKDF2 up to 100,000 iterations.
+const PBKDF2_ITERATIONS = 100000;
 const encoder = new TextEncoder();
 
 function json(data, status = 200, headers = {}) {
