@@ -60,13 +60,18 @@ async function handleApi(request, env) {
   if (request.method === "GET" && url.pathname === "/api/health") {
     const checks = [
       ["database_connection", "SELECT 1 AS ok"],
-      ["users_table", "SELECT id, email, password_hash, password_salt FROM users LIMIT 0"],
-      ["profiles_base_table", "SELECT user_id, full_name, date_of_birth, gender, city FROM profiles LIMIT 0"],
-      ["profiles_v2", "SELECT created_for FROM profiles LIMIT 0"],
-      ["profiles_v3", "SELECT religion, caste, marital_status, photo_url, photo_visibility, featured, profile_completed FROM profiles LIMIT 0"],
-      ["reports_table", "SELECT status FROM reports LIMIT 0"],
-      ["blocks_table", "SELECT blocker_id, blocked_id FROM blocks LIMIT 0"],
-      ["admin_roles_table", "SELECT user_id, role FROM admin_roles LIMIT 0"]
+      ["users_table", "SELECT id, email, password_hash, password_salt, created_at FROM users LIMIT 0"],
+      ["sessions_table", "SELECT id, user_id, token_hash, expires_at, created_at FROM sessions LIMIT 0"],
+      ["profiles_base_table", "SELECT user_id, full_name, date_of_birth, gender, city, state, country, preferred_language, education, occupation, about_me, visibility, created_at FROM profiles LIMIT 0"],
+      ["profiles_creator", "SELECT created_for FROM profiles LIMIT 0"],
+      ["profiles_matrimonial_fields", "SELECT religion, caste, sub_caste, marital_status, height_cm, diet, smoking, drinking, family_type, family_status, family_values, father_occupation, mother_occupation, siblings, annual_income, working_with, work_location, birth_time, birth_place, manglik, gotra, partner_age_min, partner_age_max, partner_religion, partner_caste, partner_location FROM profiles LIMIT 0"],
+      ["profiles_photo_and_status", "SELECT photo_url, photo_visibility, featured, profile_completed FROM profiles LIMIT 0"],
+      ["member_profiles_table", "SELECT user_id, full_name, visibility, created_at FROM member_profiles LIMIT 0"],
+      ["interests_table", "SELECT id, from_user_id, to_user_id, status, created_at FROM interests LIMIT 0"],
+      ["messages_table", "SELECT id, sender_id, receiver_id, message_text, created_at FROM messages LIMIT 0"],
+      ["reports_table", "SELECT id, reporter_id, reported_user_id, reason, details, status, created_at FROM reports LIMIT 0"],
+      ["blocks_table", "SELECT id, blocker_id, blocked_id, created_at FROM blocks LIMIT 0"],
+      ["admin_roles_table", "SELECT user_id, role, created_at FROM admin_roles LIMIT 0"]
     ];
     for (const [name, sql] of checks) {
       try { await env.db.prepare(sql).all(); }
