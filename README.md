@@ -14,7 +14,7 @@ Cloudflare Worker + D1 matrimonial application.
 - Authenticated admin report dashboard
 - Member account deletion
 
-## Required Cloudflare resources
+## Wedding car booking module (feature branch)\n- New route: `/car.html` — Uttar Pradesh vehicle discovery, free car-owner registration, vehicle listing, booking requests and customer booking history.\n- Owner registrations are held as `pending` until an administrator approves them in `/admin.html`; only approved owners' active vehicles appear publicly.\n- Booking requests support direct-to-owner payment or an online-payment preference. Direct payments are recorded as `pay_direct`; online payments remain `pending` until a payment gateway is configured. No card/payment credentials are collected by this module.\n- Apply the new `migrations/0004_wedding_car_marketplace.sql` migration before using the car APIs. The migration creates isolated tables and does not alter existing matrimonial tables.\n- Account deletion explicitly removes associated car bookings, vehicles and owner registration.\n\n## Required Cloudflare resources
 1. Worker: `shadivivah`
 2. D1 database: `shadivivah`, ID `e3685c7f-0525-4c17-b4ba-127e2acb8422`, binding `db`
 3. Static assets binding: `ASSETS`
@@ -25,7 +25,7 @@ Run from repository root:
 npx wrangler d1 migrations apply shadivivah --remote
 npx wrangler deploy --config=wrangler.jsonc --compatibility-date=2025-01-01
 ```
-Apply migrations in order. `0002_member_safety_admin.sql` adds the profile creator field, reports, blocks and admin roles. `0003_full_matrimonial_profiles.sql` adds detailed marriage fields and search indexes.
+Apply migrations in order, including `0004_wedding_car_marketplace.sql`. `0002_member_safety_admin.sql` adds the profile creator field, reports, blocks and admin roles. `0003_full_matrimonial_profiles.sql` adds detailed marriage fields and search indexes.
 
 ## Grant the first administrator
 1. Register a normal account and log in.
