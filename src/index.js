@@ -345,6 +345,95 @@ async function handleApi(request, env) {
     await env.db.prepare("INSERT INTO messages (sender_id, receiver_id, message_text, created_at) VALUES (?, ?, ?, ?)").bind(user.id, peer, message, new Date().toISOString()).run();
     return json({ ok: true }, 201);
   }
+
+  // Wedding car marketplace: isolated tables and routes; existing matrimonial APIs remain unchanged.
+  if (request.method === "GET" && url.pathname === "/api/cars") {
+    const district = String(url.searchParams.get("district") || "").trim().slice(0,100);
+    const type = String(url.searchParams.get("type") || "").trim().slice(0,60);
+    const date = String(url.searchParams.get("date") || "");
+    const where = ["v.status='active'", "o.status='approved'"];
+    const vals = [];
+    if (district) { where.push("LOWER(v.district)=LOWER(?)"); vals.push(district); }
+    if (type) { where.push("v.vehicle_type=?"); vals.push(type); }
+    const rows = await env.db.prepare("SELECT v.id,v.title,v.vehicle_type,v.make_model,v.seats,v.district,v.city,v.price_per_day,v.price_per_km,v.decoration_included,v.description,v.photo_url,o.business_name FROM wedding_vehicles v JOIN wedding_car_owners o ON o.user_id=v.owner_user_id WHERE "+where.join(" AND ")+" ORDER BY v.created_at DESC LIMIT 100").bind(...vals).all();
+    return json({ vehicles: rows.results || [] });
+  }
+  if (request.method === "POST" && url.pathname === "/api/car-owner") {
+    const user = await currentUser(request, env.db); if (!user) return json({error:"Please log in to register as a car owner."},401);
+    let b; try { b=await request.json(); } catch { return json({error:"Invalid JSON body."},400); }
+    const business=String(b.business_name||"").trim(), phone=String(b.phone||"").trim(), district=String(b.district||"").trim(), city=String(b.city||"").trim();
+    const address=String(b.address||"").trim(), doc=String(b.document_url||"").trim();
+    if (business.length<2||business.length>120||!/^[0-9+() -]{8,20}$/.test(phone)||!district||district.length>100||!city||city.length>100||address.length>250|| (doc && !/^https:\/\//i.test(doc))) return json({error:"Enter valid business, phone, district, city and HTTPS document URL details."},400);
+    const existing=await env.db.prepare("SELECT user_id FROM wedding_car_owners WHERE user_id=?").bind(user.id).first();
+    if (existing) return json({error:"An owner registration already exists for this account."},409);
+    await env.db.prepare("INSERT INTO wedding_car_owners (user_id,business_name,phone,district,city,address,document_url,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'pending',?,?)").bind(user.id,business,phone,district,city,address,doc,new Date().toISOString(),new Date().toISOString()).run();
+    return json({ok:true,status:"pending",message:"Owner registration submitted for admin verification."},201);
+  }
+  if (request.method === "GET" && url.pathname === "/api/car-owner") {
+    const user=await currentUser(request,env.db); if(!user)return json({error:"Please log in."},401);
+    const owner=await env.db.prepare("SELECT user_id,business_name,phone,district,city,address,document_url,status,created_at FROM wedding_car_owners WHERE user_id=?").bind(user.id).first();
+    const vehicles=owner?await env.db.prepare("SELECT * FROM wedding_vehicles WHERE owner_user_id=? ORDER BY created_at DESC").bind(user.id).all():{results:[]};
+    const bookings=owner?await env.db.prepare("SELECT b.*,v.title AS vehicle_title FROM wedding_car_bookings b JOIN wedding_vehicles v ON v.id=b.vehicle_id WHERE b.owner_user_id=? ORDER BY b.created_at DESC LIMIT 100").bind(user.id).all():{results:[]};
+    return json({owner,vehicles:vehicles.results||[],bookings:bookings.results||[]});
+  }
+  if (request.method === "POST" && url.pathname === "/api/car-vehicles") {
+    const user=await currentUser(request,env.db); if(!user)return json({error:"Please log in."},401);
+    const owner=await env.db.prepare("SELECT status FROM wedding_car_owners WHERE user_id=?").bind(user.id).first();
+    if(!owner)return json({error:"Register as a car owner first."},403);
+    if(owner.status!=="approved")return json({error:"Your owner profile must be approved before adding vehicles."},403);
+    let b;try{b=await request.json();}catch{return json({error:"Invalid JSON body."},400);}
+    const title=String(b.title||"").trim(), vehicleType=String(b.vehicle_type||""), model=String(b.make_model||"").trim(),district=String(b.district||"").trim(),city=String(b.city||"").trim(),description=String(b.description||"").trim(),photo=String(b.photo_url||"").trim();
+    const seats=Number(b.seats),day=Number(b.price_per_day),km=Number(b.price_per_km);
+    if(title.length<3||title.length>100||!["Luxury","Premium","SUV","Sedan","Vintage","Bus","Tempo Traveller","Other"].includes(vehicleType)||model.length<2||model.length>100||!district||district.length>100||!city||city.length>100||!Number.isInteger(seats)||seats<1||seats>60||!Number.isFinite(day)||day<0||day>10000000||!Number.isFinite(km)||km<0||km>100000||description.length>1000||(photo&&!/^https:\/\//i.test(photo)))return json({error:"Please check vehicle details, pricing and HTTPS photo URL."},400);
+    const id=randomId(16),now=new Date().toISOString();
+    await env.db.prepare("INSERT INTO wedding_vehicles (id,owner_user_id,title,vehicle_type,make_model,seats,district,city,price_per_day,price_per_km,decoration_included,description,photo_url,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'active',?,?)").bind(id,user.id,title,vehicleType,model,seats,district,city,day,km,b.decoration_included?1:0,description,photo,now,now).run();
+    return json({ok:true,id},201);
+  }
+  if (request.method === "POST" && url.pathname === "/api/car-bookings") {
+    const user=await currentUser(request,env.db);if(!user)return json({error:"Please log in to request a booking."},401);
+    let b;try{b=await request.json();}catch{return json({error:"Invalid JSON body."},400);}
+    const vehicleId=String(b.vehicle_id||""),date=String(b.wedding_date||""),district=String(b.district||"").trim(),city=String(b.city||"").trim(),venue=String(b.venue||"").trim(),hours=Number(b.hours||1),payment=String(b.payment_method||"");
+    if(!vehicleId||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<new Date().toISOString().slice(0,10)||!district||!city||venue.length>250||!Number.isInteger(hours)||hours<1||hours>48||!["online","direct"].includes(payment))return json({error:"Enter a future wedding date, location, duration and valid payment preference."},400);
+    const vehicle=await env.db.prepare("SELECT v.id,v.owner_user_id,v.price_per_day,v.status,o.status AS owner_status FROM wedding_vehicles v JOIN wedding_car_owners o ON o.user_id=v.owner_user_id WHERE v.id=?").bind(vehicleId).first();
+    if(!vehicle||vehicle.status!=="active"||vehicle.owner_status!=="approved")return json({error:"This vehicle is not available for booking."},404);
+    if(vehicle.owner_user_id===user.id)return json({error:"You cannot book your own vehicle."},400);
+    const prior=await env.db.prepare("SELECT id FROM wedding_car_bookings WHERE vehicle_id=? AND wedding_date=? AND status IN ('pending','confirmed')").bind(vehicleId,date).first();
+    if(prior)return json({error:"A booking request already exists for this vehicle and date. Contact the owner for availability."},409);
+    const id=randomId(16),now=new Date().toISOString();
+    await env.db.prepare("INSERT INTO wedding_car_bookings (id,vehicle_id,owner_user_id,customer_user_id,wedding_date,district,city,venue,hours,payment_method,payment_status,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,'pending','pending',?,?)").bind(id,vehicleId,vehicle.owner_user_id,user.id,date,district,city,venue,hours,payment,now,now).run();
+    return json({ok:true,id,status:"pending",payment_status:"pending",message:payment==="online"?"Booking request saved. Online payment gateway is not connected yet; payment remains pending until a provider is configured.":"Booking request saved. Payment will be arranged directly with the owner."},201);
+  }
+  if (request.method === "GET" && url.pathname === "/api/my-car-bookings") {
+    const user=await currentUser(request,env.db);if(!user)return json({error:"Please log in."},401);
+    const rows=await env.db.prepare("SELECT b.*,v.title AS vehicle_title,v.make_model,o.business_name FROM wedding_car_bookings b JOIN wedding_vehicles v ON v.id=b.vehicle_id JOIN wedding_car_owners o ON o.user_id=b.owner_user_id WHERE b.customer_user_id=? ORDER BY b.created_at DESC LIMIT 100").bind(user.id).all();
+    return json({bookings:rows.results||[]});
+  }
+  if (request.method === "PATCH" && url.pathname === "/api/car-bookings") {
+    const user=await currentUser(request,env.db);if(!user)return json({error:"Please log in."},401);
+    let b;try{b=await request.json();}catch{return json({error:"Invalid JSON body."},400);}
+    const id=String(b.id||""),status=["confirmed","declined","completed","cancelled"].includes(b.status)?b.status:"";
+    if(!id||!status)return json({error:"Invalid booking update."},400);
+    const row=await env.db.prepare("SELECT id,status FROM wedding_car_bookings WHERE id=? AND owner_user_id=?").bind(id,user.id).first();
+    if(!row||row.status!=="pending"&&status!=="completed")return json({error:"Booking not found or transition not allowed."},404);
+    await env.db.prepare("UPDATE wedding_car_bookings SET status=?,updated_at=? WHERE id=? AND owner_user_id=?").bind(status,new Date().toISOString(),id,user.id).run();
+    return json({ok:true,status});
+  }
+  if (request.method === "GET" && url.pathname === "/api/admin/car-marketplace") {
+    const user=await currentUser(request,env.db);if(!user)return json({error:"Please log in."},401);
+    const role=await env.db.prepare("SELECT user_id FROM admin_roles WHERE user_id=?").bind(user.id).first();if(!role)return json({error:"Admin access required."},403);
+    const owners=await env.db.prepare("SELECT user_id,business_name,phone,district,city,address,document_url,status,created_at FROM wedding_car_owners ORDER BY created_at DESC LIMIT 200").all();
+    const bookings=await env.db.prepare("SELECT b.id,b.wedding_date,b.status,b.payment_method,b.payment_status,v.title AS vehicle_title,o.business_name FROM wedding_car_bookings b JOIN wedding_vehicles v ON v.id=b.vehicle_id JOIN wedding_car_owners o ON o.user_id=b.owner_user_id ORDER BY b.created_at DESC LIMIT 100").all();
+    return json({owners:owners.results||[],bookings:bookings.results||[]});
+  }
+  if (request.method === "PATCH" && url.pathname === "/api/admin/car-owners") {
+    const user=await currentUser(request,env.db);if(!user)return json({error:"Please log in."},401);
+    const role=await env.db.prepare("SELECT user_id FROM admin_roles WHERE user_id=?").bind(user.id).first();if(!role)return json({error:"Admin access required."},403);
+    let b;try{b=await request.json();}catch{return json({error:"Invalid JSON body."},400);}
+    const status=["approved","rejected","suspended"].includes(b.status)?b.status:"",ownerId=String(b.user_id||"");
+    if(!status||!ownerId)return json({error:"Invalid owner moderation update."},400);
+    await env.db.prepare("UPDATE wedding_car_owners SET status=?,updated_at=? WHERE user_id=?").bind(status,new Date().toISOString(),ownerId).run();
+    return json({ok:true,status});
+  }
   if (url.pathname.startsWith("/api/")) return json({ error: "API endpoint not found." }, 404);
   return null;
 }
