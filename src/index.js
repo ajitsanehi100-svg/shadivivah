@@ -400,7 +400,7 @@ async function handleApi(request, env) {
     const prior=await env.db.prepare("SELECT id FROM wedding_car_bookings WHERE vehicle_id=? AND wedding_date=? AND status IN ('pending','confirmed')").bind(vehicleId,date).first();
     if(prior)return json({error:"A booking request already exists for this vehicle and date. Contact the owner for availability."},409);
     const id=randomId(16),now=new Date().toISOString();
-    await env.db.prepare("INSERT INTO wedding_car_bookings (id,vehicle_id,owner_user_id,customer_user_id,wedding_date,district,city,venue,hours,payment_method,payment_status,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,'pending','pending',?,?)").bind(id,vehicleId,vehicle.owner_user_id,user.id,date,district,city,venue,hours,payment,now,now).run();
+    await env.db.prepare("INSERT INTO wedding_car_bookings (id,vehicle_id,owner_user_id,customer_user_id,wedding_date,district,city,venue,hours,payment_method,payment_status,status,created_at,updated_at) undefined").bind(id,vehicleId,vehicle.owner_user_id,user.id,date,district,city,venue,hours,payment,payment==='direct'?'pay_direct':'pending',now,now).run();
     return json({ok:true,id,status:"pending",payment_status:"pending",message:payment==="online"?"Booking request saved. Online payment gateway is not connected yet; payment remains pending until a provider is configured.":"Booking request saved. Payment will be arranged directly with the owner."},201);
   }
   if (request.method === "GET" && url.pathname === "/api/my-car-bookings") {
