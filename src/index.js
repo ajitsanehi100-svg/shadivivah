@@ -225,7 +225,10 @@ async function handleApi(request, env) {
   if (request.method === "DELETE" && url.pathname === "/api/account") {
     const user = await currentUser(request, env.db); if (!user) return json({ error: "Please log in." }, 401);
     await env.db.batch([
-      env.db.prepare("DELETE FROM wedding_car_bookings WHERE customer_user_id=? OR owner_user_id=?").bind(user.id,user.id),\n      env.db.prepare("DELETE FROM wedding_vehicles WHERE owner_user_id=?").bind(user.id),\n      env.db.prepare("DELETE FROM wedding_car_owners WHERE user_id=?").bind(user.id),\n      env.db.prepare("DELETE FROM admin_roles WHERE user_id=?").bind(user.id),
+      env.db.prepare("DELETE FROM wedding_car_bookings WHERE customer_user_id=? OR owner_user_id=?").bind(user.id,user.id),
+      env.db.prepare("DELETE FROM wedding_vehicles WHERE owner_user_id=?").bind(user.id),
+      env.db.prepare("DELETE FROM wedding_car_owners WHERE user_id=?").bind(user.id),
+      env.db.prepare("DELETE FROM admin_roles WHERE user_id=?").bind(user.id),
       env.db.prepare("DELETE FROM messages WHERE sender_id=? OR receiver_id=?").bind(user.id,user.id),
       env.db.prepare("DELETE FROM interests WHERE from_user_id=? OR to_user_id=?").bind(user.id,user.id),
       env.db.prepare("DELETE FROM reports WHERE reporter_id=? OR reported_user_id=?").bind(user.id,user.id),
